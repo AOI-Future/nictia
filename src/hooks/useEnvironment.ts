@@ -407,6 +407,16 @@ export function useEnvironment() {
   const [params, setParams] = useState<EnvironmentParams>(
     calculateParams(initialState)
   );
+  const [prevState, setPrevState] = useState<EnvironmentState>(initialState);
+
+  // Derive params from state during render (React-recommended pattern
+  // instead of syncing derived state in an effect).
+  if (state !== prevState) {
+    setPrevState(state);
+    if (!state.isLoading) {
+      setParams(calculateParams(state));
+    }
+  }
 
   // Fetch weather data from Open-Meteo
   const fetchWeather = useCallback(async (lat: number, lon: number) => {
@@ -462,12 +472,15 @@ export function useEnvironment() {
   // Get user location
   const getLocation = useCallback(() => {
     if (!navigator.geolocation) {
-      // Geolocation not supported, use default
-      setState((prev) => ({
-        ...prev,
-        locationPermission: "denied",
-      }));
-      fetchWeather(DEFAULT_LATITUDE, DEFAULT_LONGITUDE);
+      // Geolocation not supported, use default. Deferred to a microtask
+      // so callers in effects do not set state synchronously.
+      queueMicrotask(() => {
+        setState((prev) => ({
+          ...prev,
+          locationPermission: "denied",
+        }));
+        fetchWeather(DEFAULT_LATITUDE, DEFAULT_LONGITUDE);
+      });
       return;
     }
 
@@ -515,13 +528,6 @@ export function useEnvironment() {
 
     return () => clearInterval(interval);
   }, [getLocation]);
-
-  // Update params when state changes
-  useEffect(() => {
-    if (!state.isLoading) {
-      setParams(calculateParams(state));
-    }
-  }, [state]);
 
   // Manual refresh function
   const refresh = useCallback(() => {
